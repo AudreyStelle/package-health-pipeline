@@ -1,4 +1,7 @@
-dbt-core
-dbt-duckdb
+dbt-core==1.12.6
+dbt-duckdb==1.11.1
+duckdb==2.0.0
+matplotlib==3.11.2
+pandas==3.1.0
 prefect==3.9.0
-httpx
+requests==2.34.2

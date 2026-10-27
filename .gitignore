@@ -1,3 +1,24 @@
 storage*
 github*
 CLAUDE.md
+.venv/
+
+# data and database
+data/
+*.duckdb
+*.duckdb.wal
+
+# logs
+logs/
+*.log
+
+# dbt build output
+target/
+dbt_packages/
+
+# python caches
+__pycache__/
+*.pyc
+
+# secrets
+.env
