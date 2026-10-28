@@ -1,7 +1,13 @@
-# put your prefect flow here
+from prefect import flow
+
+from pipeline.extract import extract
 
 
-# please give your main @flow a name identifiable with your computing ID, such as the example below
-# this will help instructional staff find and review your logs in the prefect server.
-@flow(name="mst3k-package-health-flow")
-    pass
+@flow(name="jtr6rd-package-health-flow")
+def package_health():
+    extract()
+    # Tasks 2-6 get added here as we build them
+
+
+if __name__ == "__main__":
+    package_health()
