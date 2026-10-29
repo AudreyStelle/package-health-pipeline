@@ -1,0 +1,127 @@
+version: 2
+
+# Bot rule (used in every staging model): is_bot = user.type = 'Bot' OR user.login LIKE '%[bot]'.
+# It is applied to the PR author, the reviewer, and the commit author. When the user is null
+# (for example a commit whose email isn't linked to an account), is_bot is false.
+
+models:
+  - name: stg_commits
+    description: >
+      One row per commit, the latest copy per (repo, sha). Bot rule: is_bot = author.type = 'Bot'
+      OR author.login LIKE '%[bot]'; false when the author is null.
+    columns:
+      - name: commit_key
+        description: repo + ':' + sha, the primary key.
+        data_tests: [unique, not_null]
+      - name: repo
+        description: owner/name of the package.
+        data_tests: [not_null]
+      - name: sha
+        description: Commit SHA.
+        data_tests: [not_null]
+      - name: author_login
+        description: GitHub login of the commit author. Null when the email isn't linked to an account.
+      - name: is_bot
+        description: True when the author is a bot (see the bot rule).
+        data_tests: [not_null]
+      - name: committed_at
+        description: commit.author.date, in UTC.
+        data_tests: [not_null]
+      - name: fetched_at
+        description: When Task 1 downloaded this record.
+
+  - name: stg_pull_requests
+    description: >
+      One row per pull request, the latest copy per (repo, number). Bot rule: is_bot = user.type = 'Bot'
+      OR user.login LIKE '%[bot]'.
+    columns:
+      - name: pr_key
+        description: repo + '#' + PR number, the primary key.
+        data_tests: [unique, not_null]
+      - name: repo
+        description: owner/name of the package.
+        data_tests: [not_null]
+      - name: pr_number
+        description: PR number within the repo.
+        data_tests: [not_null]
+      - name: author_login
+        description: GitHub login of the PR author.
+      - name: is_bot
+        description: True when the PR author is a bot (see the bot rule).
+        data_tests: [not_null]
+      - name: state
+        description: open or closed.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['open', 'closed']
+      - name: created_at
+        description: When the PR was opened (UTC).
+        data_tests: [not_null]
+      - name: updated_at
+        description: When the PR last changed (UTC).
+      - name: closed_at
+        description: When the PR was closed, merged or not. Null if still open.
+      - name: merged_at
+        description: When the PR was merged. Null if not merged.
+      - name: fetched_at
+        description: When Task 1 downloaded this record.
+
+  - name: stg_pr_reviews
+    description: >
+      One row per submitted review, the latest copy per (repo, id). PENDING reviews are dropped because
+      they have no submitted_at. Bot rule: is_bot = user.type = 'Bot' OR user.login LIKE '%[bot]'.
+    columns:
+      - name: review_id
+        description: GitHub review id, the primary key.
+        data_tests: [unique, not_null]
+      - name: repo
+        description: owner/name of the package.
+        data_tests: [not_null]
+      - name: pr_number
+        description: PR number, parsed from the end of pull_request_url.
+        data_tests: [not_null]
+      - name: pr_key
+        description: repo + '#' + PR number, links the review to its pull request.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_pull_requests')
+                field: pr_key
+      - name: reviewer_login
+        description: GitHub login of the reviewer.
+      - name: is_bot
+        description: True when the reviewer is a bot (see the bot rule).
+        data_tests: [not_null]
+      - name: state
+        description: Review outcome.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['APPROVED', 'CHANGES_REQUESTED', 'COMMENTED', 'DISMISSED']
+      - name: submitted_at
+        description: When the review was submitted (UTC).
+        data_tests: [not_null]
+      - name: fetched_at
+        description: When Task 1 downloaded this record.
+
+  - name: stg_releases
+    description: One row per published release, the latest copy per (repo, id). Draft releases are dropped.
+    columns:
+      - name: release_id
+        description: GitHub release id, the primary key.
+        data_tests: [unique, not_null]
+      - name: repo
+        description: owner/name of the package.
+        data_tests: [not_null]
+      - name: tag_name
+        description: Release tag, for example 1.5.0.
+      - name: published_at
+        description: When the release was published (UTC).
+      - name: prerelease
+        description: True for release candidates and other prereleases.
+      - name: fetched_at
+        description: When Task 1 downloaded this record.

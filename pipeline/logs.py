@@ -12,7 +12,7 @@ class TaskLog:
         self.prefect = get_run_logger()
         self.file = logging.getLogger(f"dp2.{name}")
         if not self.file.handlers:
-            LOG_DIR.mkdir(exist_ok=True)
+            LOG_DIR.mkdir(parents=True, exist_ok=True)
             handler = logging.FileHandler(LOG_DIR / f"{name}.log")
             handler.setFormatter(logging.Formatter("%(asctime)s | %(levelname)s | %(message)s"))
             self.file.addHandler(handler)

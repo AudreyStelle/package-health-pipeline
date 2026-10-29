@@ -1,7 +1,9 @@
 package_health:
+  target: dev
   outputs:
     dev:
       type: duckdb
-      path: packages.duckdb
+      path: "{{ env_var('DP2_DB_PATH', 'packages.duckdb') }}"
       threads: 1
-  target: dev
+      settings:
+        timezone: 'UTC'

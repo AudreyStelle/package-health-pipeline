@@ -6,8 +6,11 @@ from pathlib import Path
 REPOS = os.environ.get("DP2_REPOS", "scikit-learn/scikit-learn,dask/dask,plotly/plotly.py").split(",")
 WINDOW_START = os.environ.get("DP2_START", "2024-01-01T00:00:00Z")
 
+# DP2_SANDBOX=sandbox puts data, the database and logs in a separate test folder
+ROOT = Path(os.environ.get("DP2_SANDBOX", "."))
+
 API = "https://api.github.com"
-RAW_DIR = Path("data/raw")
+RAW_DIR = ROOT / "data" / "raw"
 LOADED_MARKER = RAW_DIR / "_LOADED"
-DB_PATH = Path("packages.duckdb")
-LOG_DIR = Path("logs")
+DB_PATH = ROOT / "packages.duckdb"
+LOG_DIR = ROOT / "logs"
