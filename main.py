@@ -2,6 +2,7 @@ from prefect import flow
 
 from pipeline.extract import extract
 from pipeline.load import load
+from pipeline.plots import plots
 from pipeline.score import score
 from pipeline.transform import transform
 from pipeline.validate import validate
@@ -13,7 +14,7 @@ def package_health():
     transform()
     validate()
     score()
-    # Task 6 gets added here next
+    plots()
 
 if __name__ == "__main__":
     package_health()
