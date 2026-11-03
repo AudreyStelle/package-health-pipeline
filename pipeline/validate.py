@@ -19,6 +19,10 @@ STAGING = {
 MERGE_CUTOFF_HOURS = 365 * 24  # a PR open for more than a year before it merged
 COMMIT_IQR_MULTIPLIER = 3      # a week above Q3 + 3 x IQR for its repo
 
+# repo-months verified on GitHub to have zero commits: a real gap, not data lost in the pipeline
+# dask/dask: last commit before November 2026 was on 2026-09-29
+KNOWN_EMPTY_MONTHS = {("dask/dask", "2026-10")}
+
 def landed_ids():
     """Returns {(repo, endpoint): set of ids} for every record in the landed files."""
     found = {}
@@ -58,14 +62,20 @@ def check_raw_vs_staging(con, log):
     return problems
 
 def check_monthly_commits(con, log):
-    """Every repo needs commits in every complete month of the window."""
+    """Every repo needs commits in every complete month of the window, except verified gaps in KNOWN_EMPTY_MONTHS."""
     months = sql(con, "select count(distinct month) from mart_repo_monthly where not is_partial_month")[0][0]
     empty = sql(con, """
         select repo, month from mart_repo_monthly
         where not is_partial_month and commits = 0
         order by repo, month""")
     log.info(f"Monthly commits: checked {months} complete months per repo, {len(empty)} repo-months with no commits")
-    return [f"{repo} has no commits in {month:%Y-%m}" for repo, month in empty]
+    problems = []
+    for repo, month in empty:
+        if (repo, f"{month:%Y-%m}") in KNOWN_EMPTY_MONTHS:
+            log.info(f"WARNING: {repo} has no commits in {month:%Y-%m} (verified genuine gap on GitHub, not a pipeline loss)")
+        else:
+            problems.append(f"{repo} has no commits in {month:%Y-%m}")
+    return problems
 
 def flag_merge_outliers(con, log):
     """Lists merged PRs that took longer than MERGE_CUTOFF_HOURS."""
