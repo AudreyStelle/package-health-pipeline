@@ -10,8 +10,10 @@ from prefect.cache_policies import NO_CACHE
 from prefect.tasks import exponential_backoff
 
 from pipeline.client import ApiClient, is_transient
-from pipeline.config import API, CONCURRENT, DB_PATH, LOADED_MARKER, RAW_DIR, REPOS, WINDOW_START
-from pipeline.limiter import REST
+from pipeline.config import (API, CONCURRENT, DB_PATH, LOADED_MARKER, PR_SOURCE, RAW_DIR, REPOS,
+                             WINDOW_START)
+from pipeline.graphql import fetch_prs_graphql
+from pipeline.limiter import GRAPHQL, REST
 from pipeline.logs import TaskLog
 
 
@@ -132,11 +134,22 @@ def fetch_reviews(client, repo):
 @task(name="fetch_repo", cache_policy=NO_CACHE)
 def fetch_repo(repo, watermarks):
     """All of Task 1's work for one repo. Runs in its own thread when repos are fetched concurrently."""
+    log = TaskLog("task1_extract")
     # read the token here instead of passing it in, so it never shows up as a task parameter
     client = ApiClient(os.environ["GH_PAT"])   # one session per thread
-    for endpoint in ["releases", "commits", "pulls"]:
+    for endpoint in ["releases", "commits"]:
         fetch_endpoint(client, repo, endpoint, watermarks.get((repo, endpoint), WINDOW_START))
-    fetch_reviews(client, repo)
+
+    # PRs + reviews: GraphQL by default, REST with DP2_PR_SOURCE=rest
+    cutoff = watermarks.get((repo, "pulls"), WINDOW_START)
+    t0, n0 = time.perf_counter(), REST.count + GRAPHQL.count
+    if PR_SOURCE == "graphql":
+        fetch_prs_graphql(repo, cutoff)
+    else:
+        fetch_endpoint(client, repo, "pulls", cutoff)
+        fetch_reviews(client, repo)
+    n = REST.count + GRAPHQL.count - n0          # exact when DP2_CONCURRENT=0
+    log.info(f"{repo} PRs + reviews via {PR_SOURCE.upper()}: {n} requests in {time.perf_counter() - t0:.1f}s")
 
 
 @task(name="task1_extract", cache_policy=NO_CACHE)
@@ -156,9 +169,10 @@ def extract(repos=REPOS):
 
     watermarks = read_watermarks(log)
     REST.start_run()
+    GRAPHQL.start_run()
     t0 = time.perf_counter()
     if CONCURRENT:
-        # one fetch_repo per repo, running at the same time; they share the REST limiter
+        # one fetch_repo per repo, running at the same time; they share the limiters
         futures = fetch_repo.map(repos, watermarks=unmapped(watermarks))
         futures.result()                       # waits for all of them and raises if any failed
     else:
@@ -166,6 +180,7 @@ def extract(repos=REPOS):
             fetch_repo(repo, watermarks)
 
     mode = "concurrently" if CONCURRENT else "one at a time"
+    total = REST.count + GRAPHQL.count
     log.info(f"Fetched {len(repos)} repos {mode} in {time.perf_counter() - t0:.1f}s")
-    log.info(f"Task 1 finished: {REST.count} API requests this run")
-    return REST.count
+    log.info(f"Task 1 finished: {total} API requests this run ({REST.count} REST, {GRAPHQL.count} GraphQL)")
+    return total

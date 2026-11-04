@@ -17,3 +17,5 @@ LOG_DIR = ROOT / "logs"
 
 # DP2_CONCURRENT=0 fetches one repo at a time (used to compare runtimes)
 CONCURRENT = os.environ.get("DP2_CONCURRENT", "1") == "1"
+# DP2_PR_SOURCE=rest uses the REST API for PRs and reviews instead (used to compare)
+PR_SOURCE = os.environ.get("DP2_PR_SOURCE", "graphql")
