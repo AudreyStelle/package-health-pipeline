@@ -2,6 +2,8 @@
 
 **DS 3022 · Data Project 2** · Package set **B**: `scikit-learn/scikit-learn`, `dask/dask`, `plotly/plotly.py`
 
+Assignment instructions: https://github.com/uvasds-systems/dp2-package-health
+
 This project uses one Prefect flow to collect GitHub activity for three Python packages from January 1, 2024 up to the day it runs. It then scores how healthy each project's community is and ranks them.
 
 The flow has six steps:
