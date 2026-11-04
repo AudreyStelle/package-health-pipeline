@@ -16,10 +16,10 @@ The flow runs six tasks in order:
 
 ## Files
 
-- `main.py` - the Prefect flow (`jtr6rd-package-health-flow`) that runs all six tasks
-- `pipeline/config.py` - settings (repos, start date, file paths)
-- `pipeline/logs.py` - sends log messages to Prefect and to each task's log file
-- `pipeline/client.py` - handles GitHub API requests, rate limits, errors and counting requests
+- main.py - the Prefect flow (`jtr6rd-package-health-flow`) that runs all six tasks
+- pipeline/config.py - settings (repos, start date, file paths)
+- pipeline/logs.py - sends log messages to Prefect and to each task's log file
+- pipeline/client.py` - handles GitHub API requests, rate limits, errors and counting requests
 - `pipeline/extract.py` - Task 1
 - `pipeline/load.py` - Task 2
 - `pipeline/transform.py` - Task 3 (runs `dbt build`)
