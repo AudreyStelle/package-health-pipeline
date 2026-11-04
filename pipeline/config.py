@@ -14,3 +14,6 @@ RAW_DIR = ROOT / "data" / "raw"
 LOADED_MARKER = RAW_DIR / "_LOADED"
 DB_PATH = ROOT / "packages.duckdb"
 LOG_DIR = ROOT / "logs"
+
+# DP2_CONCURRENT=0 fetches one repo at a time (used to compare runtimes)
+CONCURRENT = os.environ.get("DP2_CONCURRENT", "1") == "1"

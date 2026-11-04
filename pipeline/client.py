@@ -2,6 +2,8 @@ import time
 
 import requests
 
+from pipeline.limiter import REST
+
 
 class RetryableError(Exception):
     """An error worth retrying: a rate limit, a 5xx, a network problem, or a bad JSON body."""
@@ -19,33 +21,29 @@ def is_transient(task, task_run, state):
 
 
 class ApiClient:
-    def __init__(self, token, min_remaining=50):
+    """One client per thread (requests.Session isn't thread-safe). The rate limit and
+    request count live in the shared REST limiter, so every thread spends one budget."""
+
+    def __init__(self, token):
         self.session = requests.Session()
         self.session.headers.update({
             "Authorization": f"Bearer {token}",
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28",
         })
-        self.min_remaining = min_remaining
-        self.request_count = 0
 
-    def wait_if_needed(self, resp, log):
-        """Sleeps until the rate limit resets once we get close to running out."""
-        remaining = int(resp.headers.get("X-RateLimit-Remaining", self.min_remaining + 1))
-        reset = int(resp.headers.get("X-RateLimit-Reset", time.time()))
-        if remaining <= self.min_remaining:
-            wait = max(reset - time.time(), 0) + 5
-            log.warning(f"Rate limit: {remaining} requests left, sleeping {wait / 60:.1f} min until reset")
-            time.sleep(wait)
+    @property
+    def request_count(self):
+        return REST.count
 
     def get(self, url, log):
         """Returns (data, next_url). Raises RetryableError for problems worth retrying."""
+        REST.acquire(log)                       # waits here if the shared budget is nearly used up
         try:
             resp = self.session.get(url, timeout=30)
         except requests.RequestException as e:
             raise RetryableError(f"Network error on {url}: {e}") from e
-        self.request_count += 1
-        self.wait_if_needed(resp, log)
+        REST.update_from_headers(resp.headers)
 
         if resp.status_code in (403, 429):
             retry_after = resp.headers.get("Retry-After")

@@ -1,15 +1,17 @@
 import json
 import os
 import shutil
+import time
 from datetime import datetime, timezone
 
 import duckdb
-from prefect import task
+from prefect import task, unmapped
 from prefect.cache_policies import NO_CACHE
 from prefect.tasks import exponential_backoff
 
 from pipeline.client import ApiClient, is_transient
-from pipeline.config import API, DB_PATH, LOADED_MARKER, RAW_DIR, REPOS, WINDOW_START
+from pipeline.config import API, CONCURRENT, DB_PATH, LOADED_MARKER, RAW_DIR, REPOS, WINDOW_START
+from pipeline.limiter import REST
 from pipeline.logs import TaskLog
 
 
@@ -127,6 +129,16 @@ def fetch_reviews(client, repo):
     return total
 
 
+@task(name="fetch_repo", cache_policy=NO_CACHE)
+def fetch_repo(repo, watermarks):
+    """All of Task 1's work for one repo. Runs in its own thread when repos are fetched concurrently."""
+    # read the token here instead of passing it in, so it never shows up as a task parameter
+    client = ApiClient(os.environ["GH_PAT"])   # one session per thread
+    for endpoint in ["releases", "commits", "pulls"]:
+        fetch_endpoint(client, repo, endpoint, watermarks.get((repo, endpoint), WINDOW_START))
+    fetch_reviews(client, repo)
+
+
 @task(name="task1_extract", cache_policy=NO_CACHE)
 def extract(repos=REPOS):
     log = TaskLog("task1_extract")
@@ -143,11 +155,17 @@ def extract(repos=REPOS):
         log.info("No data/raw yet: first run, fetching the full window")
 
     watermarks = read_watermarks(log)
-    client = ApiClient(token)
-    for repo in repos:
-        for endpoint in ["releases", "commits", "pulls"]:
-            fetch_endpoint(client, repo, endpoint, watermarks.get((repo, endpoint), WINDOW_START))
-        fetch_reviews(client, repo)
+    REST.start_run()
+    t0 = time.perf_counter()
+    if CONCURRENT:
+        # one fetch_repo per repo, running at the same time; they share the REST limiter
+        futures = fetch_repo.map(repos, watermarks=unmapped(watermarks))
+        futures.result()                       # waits for all of them and raises if any failed
+    else:
+        for repo in repos:
+            fetch_repo(repo, watermarks)
 
-    log.info(f"Task 1 finished: {client.request_count} API requests this run")
-    return client.request_count
+    mode = "concurrently" if CONCURRENT else "one at a time"
+    log.info(f"Fetched {len(repos)} repos {mode} in {time.perf_counter() - t0:.1f}s")
+    log.info(f"Task 1 finished: {REST.count} API requests this run")
+    return REST.count
