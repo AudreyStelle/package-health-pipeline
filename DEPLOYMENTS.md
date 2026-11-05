@@ -1,114 +1,40 @@
-# Prefect Deployments
+# Scheduled deployment
 
-All previous in-class examples of Prefect flows have run (executed) on student laptops, while their logging and output has been visible through the SDS Prefect server https://sds-prefect.pods.uvarc.io/.
+The flow `jtr6rd-package-health-flow` is deployed as `monthly-incremental` with a monthly
+schedule: 06:00 UTC on the 28th (cron `0 6 28 * *`). After the first full run, each scheduled
+run is incremental: it only requests records updated since the `_load_state` watermarks.
 
-However, an advanced feature of Prefect is that it can run scheduled or "detached" flows on the server itself. 
+## Deployment command
 
-Here's how to set that up and enable it:
+    source .venv/bin/activate
+    prefect profile use uvasds
+    python deploy.py
 
-## Blocks / Secrets
+`deploy.py` calls `package_health.serve(name="monthly-incremental", cron="0 6 28 * *")`, which
+registers the deployment and its schedule on the class Prefect server and runs it while the
+process is up. The GitHub token comes from the GH_PAT Codespaces secret.
 
-1. Keep your entire flow script and all related files in a single repository. You will need the repo URL as part of the deployment.
-2. Any private ENV variables your script depends on (such as your `GH_PAT`) must first be published to the Prefect Server as "Blocks" (i.e. a feature that can store secret variables you can call within your code).
-   1. Go to https://sds-prefect.pods.uvarc.io/v2/blocks
-   2. Select "+ New storage block"
-   3. Select "Secret" (a generic secret), then "Create"
-   4. Give the block a unique **name**, using your computing ID, such as `nem2p-pat` (lowercase letters, numbers, and dashes only). The value should be of the "password" type and contain the actual value of your PAT.
-   5. Click "Save".
-3. To use a Prefect Block within your flow, use this syntax:
+## Manual run
 
-    ```
-    from prefect.blocks.system import Secret
+- Flow run: spectacular-rat
+- Started: 2026-11-05 00:09 UTC
+- Triggered with: prefect deployment run 'jtr6rd-package-health-flow/monthly-incremental'
+- Result: all 6 tasks Completed
 
-    my_secret = Secret.load("nem2p-pat")
+Log:
 
-    # Access the stored secret in a reusable object
-    secret = my_secret.get()
-    ```
+    00:09:19 | Fetched 3 repos concurrently in 3.6s
+    00:09:19 | Task 1 finished: 11 API requests this run (7 REST, 4 GraphQL)
+    00:09:19 | Task 2 finished: everything in data/raw is loaded, created data/raw/_LOADED
+    00:09:32 | Task 3 finished: every dbt model and test passed
+    00:09:33 | Task 4 finished
+    00:09:33 | Task 5 finished: wrote 3 rows to health_scores in packages.duckdb
+    00:09:35 | Task 6 finished: saved 3 plots to plots
+    00:09:36 | Flow run 'spectacular-rat' - Finished in state Completed()
 
-## Deployments
+## Problems fixed
 
-See the [reference example](https://gist.github.com/nmagee/177f916afefbc7ae5bcfa7e213ca5dd9) for all details and setup, but the crux is found in the `__main__` handler at the bottom:
-
-```
-if __name__ == "__main__":
-    # runs midnight Eastern on the 28th of every month
-    <flow_function_name>.from_source(
-        source=GIT_URL,
-        entrypoint="main.py:<flow_function_name>",
-    ).deploy(
-        name="package-health",
-        work_pool_name=WORK_POOL,
-        schedule=Cron("0 0 28 * *", timezone="America/New_York"),
-        job_variables={
-            "cpu_request": "2",
-            "cpu_limit": "2",
-            "memory_request": "2Gi",
-            "memory_limit": "4Gi",
-        },
-    )
-```
-
-In the reference example a GitHub Gist repository was used, but any normal GitHub repo will work, using the `https://` prefix with the `.git` suffix.
-
-### Private repositories
-
-If your repo is private, the Prefect worker needs your PAT to clone it. A PAT with no scopes can only read public repositories, so generate a new one that can also read private repositories, and store it in your Secret block in place of the old one:
-
-1. Go to GitHub → Settings → Developer settings → Personal access tokens → **Tokens (classic)** → "Generate new token (classic)".
-2. Set an expiration that lasts past the end of the semester (60 days).
-3. Check the **`repo`** scope. No other scopes are needed.
-4. Copy the token and update the value of your Secret block (e.g. `nem2p-pat`).
-
-A fine-grained token also works if you prefer narrower access: grant it access to your project repository with **Contents: Read-only** permission.
-
-Instead of passing `GIT_URL` as a plain string, wrap it in a `GitRepository` object and pass your Secret block as the credential:
-
-```
-from prefect.blocks.system import Secret
-from prefect.runner.storage import GitRepository
-
-# be sure to use your PAT block below
-if __name__ == "__main__":
-    <flow_function_name>.from_source(
-        source=GitRepository(
-            url=GIT_URL,
-            branch="main",
-            credentials={"access_token": Secret.load("nem2p-pat")},
-        ),
-        entrypoint="main.py:<flow_function_name>",
-    ).deploy(
-        ...  # same deploy() arguments as above
-    )
-```
-
-Pass the loaded `Secret` block itself, not `Secret.load(...).get()`. The deployment then stores only a reference to the block, and the worker fetches the token at run time, so the PAT is never written into the deployment's configuration.
-
-The entrypoint should be the filename+primary flow function name, like this:
-
-    main.py:package_health_flow
-
-Keep the following values as written above:
-
-- `WORK_POOL = "uvasds-k8s-pool"`
-- `job_variables` and its values
-
-To publish your deployment once written (and the entire code including your GIT_URL is correct and its content up-to-date), run this command from your project, pointing at the flow's entrypoint:
-
-    prefect deploy ./main.py:<flow_function_name> \
-        --name nem2p-deployment \
-        --pool uvasds-k8s-pool
-
-## Test your deployment
-
-You should see your deployment listed in https://sds-prefect.pods.uvarc.io/v2/deployments
-
-Select it to see details and any previous runs. Use the blue "Run" button in the upper-right to trigger a run, which you can then follow like any other run.
-
-**For this project, trigger your deployment manually once.** The first scheduled run may not fall before the due date, so a manual run from the "Run" button is what you submit. Copy its log into `DEPLOYMENTS.md` along with your deployment command.
-
-See the [NYC-Taxi-Monthly](https://sds-prefect.pods.uvarc.io/v2/deployments/deployment/987975de-1d75-48d3-810e-251d9e077b16?tab=Runs) sample deployment and try running it for yourself.
-
-The savvy BSDS student will recognize that some outputs such as plots will not be available since they are built into the remote environment executing the code. This is okay ;^)
-
-(In production the plots would be copied off to remote storage like S3, etc.)
+- Deployment runs copy (pickle) the flow into a new process, and a thread lock can't be copied,
+  so the first run crashed. The shared limiter now skips its lock when copied and makes a new one.
+- In the copied process, Task 1 read its own copy of the request counter and logged 0 requests.
+  The code now reads the counters through the module (`limiter.REST`, `limiter.GRAPHQL`).

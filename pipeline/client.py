@@ -2,7 +2,7 @@ import time
 
 import requests
 
-from pipeline.limiter import REST
+from pipeline import limiter
 
 
 class RetryableError(Exception):
@@ -34,16 +34,16 @@ class ApiClient:
 
     @property
     def request_count(self):
-        return REST.count
+        return limiter.REST.count
 
     def get(self, url, log):
         """Returns (data, next_url). Raises RetryableError for problems worth retrying."""
-        REST.acquire(log)                       # waits here if the shared budget is nearly used up
+        limiter.REST.acquire(log)                       # waits here if the shared budget is nearly used up
         try:
             resp = self.session.get(url, timeout=30)
         except requests.RequestException as e:
             raise RetryableError(f"Network error on {url}: {e}") from e
-        REST.update_from_headers(resp.headers)
+        limiter.REST.update_from_headers(resp.headers)
 
         if resp.status_code in (403, 429):
             retry_after = resp.headers.get("Retry-After")

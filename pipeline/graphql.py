@@ -19,7 +19,7 @@ from prefect.tasks import exponential_backoff
 
 from pipeline.client import RetryableError, is_transient
 from pipeline.config import RAW_DIR, WINDOW_START
-from pipeline.limiter import GRAPHQL
+from pipeline import limiter
 from pipeline.logs import TaskLog
 
 URL = "https://api.github.com/graphql"
@@ -60,13 +60,13 @@ query($owner: String!, $name: String!, $number: Int!, $cursor: String) {{
 
 def post(query, variables, log):
     """Sends one GraphQL query, tracks the point budget, and sorts errors into retry or fail."""
-    GRAPHQL.acquire(log)
+    limiter.GRAPHQL.acquire(log)
     try:
         resp = requests.post(URL, json={"query": query, "variables": variables}, timeout=60,
                              headers={"Authorization": f"Bearer {os.environ['GH_PAT']}"})
     except requests.RequestException as e:
         raise RetryableError(f"GraphQL network error: {e}") from e
-    GRAPHQL.update_from_headers(resp.headers)
+    limiter.GRAPHQL.update_from_headers(resp.headers)
 
     if resp.status_code in (403, 429):
         retry_after = resp.headers.get("Retry-After")
@@ -94,7 +94,7 @@ def post(query, variables, log):
 
     rl = body["data"]["rateLimit"]
     reset = datetime.fromisoformat(rl["resetAt"].replace("Z", "+00:00")).timestamp()
-    GRAPHQL.update(rl["remaining"], reset)
+    limiter.GRAPHQL.update(rl["remaining"], reset)
     return body["data"]
 
 
@@ -196,5 +196,5 @@ def fetch_prs_graphql(repo, cutoff):
 
     log.info(f"{repo} pulls: {total} records on disk")
     log.info(f"{repo} reviews: {n_reviews} records fetched from {n_prs_reviewed} PRs (GraphQL), "
-             f"{GRAPHQL.remaining} GraphQL points left")
+             f"{limiter.GRAPHQL.remaining} GraphQL points left")
     return total

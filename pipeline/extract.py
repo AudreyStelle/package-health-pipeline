@@ -13,7 +13,7 @@ from pipeline.client import ApiClient, is_transient
 from pipeline.config import (API, CONCURRENT, DB_PATH, LOADED_MARKER, PR_SOURCE, RAW_DIR, REPOS,
                              WINDOW_START)
 from pipeline.graphql import fetch_prs_graphql
-from pipeline.limiter import GRAPHQL, REST
+from pipeline import limiter
 from pipeline.logs import TaskLog
 
 
@@ -142,13 +142,13 @@ def fetch_repo(repo, watermarks):
 
     # PRs + reviews: GraphQL by default, REST with DP2_PR_SOURCE=rest
     cutoff = watermarks.get((repo, "pulls"), WINDOW_START)
-    t0, n0 = time.perf_counter(), REST.count + GRAPHQL.count
+    t0, n0 = time.perf_counter(), limiter.REST.count + limiter.GRAPHQL.count
     if PR_SOURCE == "graphql":
         fetch_prs_graphql(repo, cutoff)
     else:
         fetch_endpoint(client, repo, "pulls", cutoff)
         fetch_reviews(client, repo)
-    n = REST.count + GRAPHQL.count - n0          # exact when DP2_CONCURRENT=0
+    n = limiter.REST.count + limiter.GRAPHQL.count - n0          # exact when DP2_CONCURRENT=0
     log.info(f"{repo} PRs + reviews via {PR_SOURCE.upper()}: {n} requests in {time.perf_counter() - t0:.1f}s")
 
 
@@ -168,8 +168,8 @@ def extract(repos=REPOS):
         log.info("No data/raw yet: first run, fetching the full window")
 
     watermarks = read_watermarks(log)
-    REST.start_run()
-    GRAPHQL.start_run()
+    limiter.REST.start_run()
+    limiter.GRAPHQL.start_run()
     t0 = time.perf_counter()
     if CONCURRENT:
         # one fetch_repo per repo, running at the same time; they share the limiters
@@ -180,7 +180,7 @@ def extract(repos=REPOS):
             fetch_repo(repo, watermarks)
 
     mode = "concurrently" if CONCURRENT else "one at a time"
-    total = REST.count + GRAPHQL.count
+    total = limiter.REST.count + limiter.GRAPHQL.count
     log.info(f"Fetched {len(repos)} repos {mode} in {time.perf_counter() - t0:.1f}s")
-    log.info(f"Task 1 finished: {total} API requests this run ({REST.count} REST, {GRAPHQL.count} GraphQL)")
+    log.info(f"Task 1 finished: {total} API requests this run ({limiter.REST.count} REST, {limiter.GRAPHQL.count} GraphQL)")
     return total

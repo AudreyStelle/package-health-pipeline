@@ -16,6 +16,17 @@ class SharedLimiter:
         self.reset_at = 0.0      # epoch seconds when the budget resets
         self.count = 0           # API odometer: requests sent this flow run
 
+    # A deployment run copies (pickles) the flow into a new process, and a lock
+    # can't be pickled. Skip it when copying and make a fresh one on the other side.
+    def __getstate__(self):
+        state = self.__dict__.copy()
+        del state["_lock"]
+        return state
+
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        self._lock = threading.Lock()
+
     def start_run(self):
         with self._lock:
             self.count = 0
@@ -52,4 +63,4 @@ class SharedLimiter:
 
 
 REST = SharedLimiter()      # REST API: 5,000 requests/hour
-GRAPHQL = SharedLimiter()   # GraphQL API: separate 5,000 points/hour (used in Item 2)
+GRAPHQL = SharedLimiter()   # GraphQL API: separate 5,000 points/hour
