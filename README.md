@@ -374,9 +374,43 @@ The few bubbles in the bottom right (merge ratio under 0.2 and reviews taking da
 
 ## Extended items
 
-| Item | Status | Notes |
-| --- | --- | --- |
-| API Odometer | **Done** | `ApiClient` in `pipeline/client.py` counts every GitHub API request, and Task 1 logs the total at the end (for example, `Task 1 finished: 307 API requests this run`). |
-| GraphQL ingestion | Not attempted | PRs and reviews are downloaded with the regular REST API. |
-| Concurrent fetching | Not attempted | Repos are downloaded one at a time, which keeps the rate limit simple to track. |
-| Scheduled deployment | Not attempted | `DEPLOYMENTS.md` still has the template instructions. |
+All four extended items are done.
+
+New files: pipeline/limiter.py, pipeline/graphql.py, deploy.py and DEPLOYMENTS.md.
+
+### API Odometer
+
+The shared limiters in pipeline/limiter.py count every GitHub request. Only Task 1 calls GitHub, so the Task 1 total is the total for the whole flow run. Task 1 logs it at the end, for example: Task 1 finished: 11 API requests this run (7 REST, 4 GraphQL).
+
+### Concurrent fetching
+
+fetch_repo is mapped over the 3 repos with Prefect's .map, so all 3 download at the same time. They share one limiter for each API. The limiter uses a lock, so the total stays under the hourly limit and every request is counted once. Set DP2_CONCURRENT=0 to fetch one repo at a time.
+
+Test with all 3 repos, a window starting 2026-10-01 and REST:
+
+| | One at a time | Concurrent |
+|---|---|---|
+| Task 1 runtime | 103.5 s | 65.7 s |
+| API requests | 358 | 358 |
+
+On a real incremental run, Task 1 went from 93 s to 33.5 s with the same 307 requests.
+
+### GraphQL ingestion
+
+pipeline/graphql.py gets PRs and their reviews from the GitHub GraphQL API. Each query returns 100 PRs with their reviews and uses cursor pagination (endCursor). It tracks the 5,000 point hourly budget from the rateLimit field of every response.
+
+The results are changed into the same fields the REST API returns and saved in the same landing files, so Task 2 and the dbt models did not change. A review's databaseId is the same as its REST id, so GraphQL rows replace REST rows instead of adding copies. On the first GraphQL run on the real data, the row counts stayed the same (8,585 PRs and 21,922 reviews). Set DP2_PR_SOURCE=rest to use REST instead.
+
+Test with all 3 repos, one at a time, and a window starting 2026-10-01. Both landed the same 700 PRs and 371 reviews:
+
+| | REST | GraphQL |
+|---|---|---|
+| PR and review requests | 350 | 7 |
+| Task 1 requests | 358 | 15 |
+| Task 1 runtime | 131.0 s | 18.6 s |
+
+On a real incremental run with GraphQL and concurrent fetching, Task 1 used 11 requests in 3.2 s. Before, it used 307 requests in 93 s.
+
+### Scheduled deployment
+
+deploy.py serves the flow as the deployment monthly-incremental on the class Prefect server. It runs at 06:00 UTC on the 28th of every month (cron 0 6 28 * *). Each scheduled run is incremental. DEPLOYMENTS.md has the deployment command and the log of a manual run (spectacular-rat), where all 6 tasks completed. I started that run with prefect deployment run because I could not log in to the Prefect UI at the time.
