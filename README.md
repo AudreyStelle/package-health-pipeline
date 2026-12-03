@@ -1,6 +1,35 @@
-# Open Source Package Health: GitHub Data Pipeline
+# Open-Source Package Health Pipeline
 
-DS 3022 - Data Project 2
+**An end-to-end data pipeline that measures how healthy the development communities behind scikit-learn, dask and plotly.py are, using nearly three years of GitHub activity.**
+
+**Tech:** Python · Prefect · DuckDB · dbt · GitHub REST and GraphQL APIs · pandas · matplotlib
+
+![Dimension profile](plots/1_dimension_profile.png)
+
+## Highlights
+
+- **Built a 6-task Prefect pipeline** that extracts GitHub data, loads it into DuckDB, models and tests it with dbt, validates it in Python, scores each project and plots the results.
+- **Processed 8,585 pull requests and 21,922 reviews** from January 2024 onward, with rate-limit handling, retries, resumable downloads and incremental loads.
+- **Designed a composite health score** across five dimensions (responsiveness, throughput, activity, backlog and release cadence) using normalized z-scores and justified weights. Stars and forks were left out because they measure popularity, not health.
+- **Cut API requests by about 96%** (307 to 11 per incremental run) and runtime from 93 s to 3 s by switching to GraphQL with concurrent fetching.
+- **Scheduled the pipeline** to run automatically every month as a Prefect deployment.
+
+## Key findings
+
+| Rank | Package | Health score | Strongest dimension | Weakest dimension |
+|---|---|---|---|---|
+| 1 | dask | 0.035 | Throughput: merges PRs about 3x faster than the others | Activity: commits declining |
+| 2 | plotly.py | 0.027 | Backlog: fewest stale PRs | Responsiveness: slowest reviews |
+| 3 | scikit-learn | -0.062 | Responsiveness: 64% of PRs reviewed within a week | Backlog: 34% of open PRs stale |
+
+dask and plotly.py are nearly tied, and each project is healthy in a different way. scikit-learn ranked last under both my weights and equal weights, so that result is the most solid.
+
+*Built for DS 3022 (Data Engineering) at the University of Virginia, Fall 2026. Full project details below.*
+
+---
+
+## Project details
+
 Package set B: scikit-learn/scikit-learn, dask/dask, plotly/plotly.py
 
 This project is one Prefect flow that collects GitHub activity for three Python packages from January 1, 2024 up to the day it runs. It loads the data into DuckDB, cleans and tests it with dbt, checks it in Python, scores how healthy each project's community is, ranks them and makes plots.
